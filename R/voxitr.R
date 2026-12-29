@@ -85,7 +85,7 @@ voxit_prep <- function(x, fs, drift = NULL, gentle = NULL, spect_keep = FALSE, s
 
 # Stops for unusable input before anything is computed. Returns the rounded times in `gentle`.
 check_input <- function(x, fs, drift, gentle) {
-  if (!is.numeric(x) || !is.null(dim(x)) || length(x) < 2L || !all(is.finite(x)))
+  if (!is.numeric(x) || !is.null(dim(x)) || length(x) < 2L || !is.finite(min(x)) || !is.finite(max(x)))
     stop("`x` must be a numeric vector of finite samples (one channel).", call. = FALSE)
   if (!is.numeric(fs) || length(fs) != 1L || !is.finite(fs) || fs < 1 || fs != round(fs))
     stop("`fs` must be a single whole number above 0.", call. = FALSE)
@@ -467,7 +467,11 @@ lz_complexity <- function(x) {
 # First channel, scaled to -1 to 1
 read_recording <- function(file) {
   wav <- av::read_audio_bin(file)
-  list(x = wav[seq(1, length(wav), by = attr(wav, "channels"))] / 2^31, fs = attr(wav, "sample_rate"))
+  fs <- attr(wav, "sample_rate")
+  channels <- attr(wav, "channels")
+  attributes(wav) <- NULL
+  if (channels > 1L) wav <- wav[seq.int(1L, length(wav), by = channels)]
+  list(x = wav / 2^31, fs = fs)
 }
 
 mround <- function(x) sign(x) * floor(abs(x) + 0.5)                  # halves away from zero

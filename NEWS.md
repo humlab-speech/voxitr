@@ -12,6 +12,8 @@
 * Warnings from `voxit_files()` always start with the name of the recording.
 * New vignette, `vignette("voxitr")`, and example recordings in `inst/extdata`.
 * `voxit_analysis()` explains what is wrong when `s` is not a list from `voxit_prep()`.
+* Long recordings need less memory: 10 minutes at 48 kHz peak at 0.8 GB instead of 2.3 GB, with identical measures. This
+  comes mostly from rsacc and worldr, so update those too.
 
 # voxitr 0.1.0
 
