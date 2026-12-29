@@ -1,0 +1,4 @@
+*.o
+*.so
+voxitr.Rcheck/
+voxitr_*.tar.gz

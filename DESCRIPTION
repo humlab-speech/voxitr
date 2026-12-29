@@ -1,0 +1,24 @@
+Package: voxitr
+Title: Prosodic Measures of the 'Voxit' Toolbox with 'MATLAB'-Equivalent Output
+Version: 0.1.0
+Authors@R: c(
+    person("Fredrik", "Nylén", , "fredrik.nylen@umu.se", role = c("aut", "cre"),
+           comment = c(ORCID = "0000-0003-3373-0934")),
+    person("Lee M.", "Miller", role = c("ctb", "cph"),
+           comment = "Author of the MATLAB toolbox Voxit that this package ports"))
+Description: Measures of pitch, intensity, pausing and rhythm of recorded
+    speech, as computed by the 'MATLAB' toolbox 'Voxit': pitch range, entropy,
+    velocity and acceleration, pause counts and durations, intensity dynamics,
+    'Lempel-Ziv' complexity of the voicing pattern, and the composite measure
+    Dynamism. The output is tested for equality with the 'MATLAB' code.
+License: GPL (>= 3)
+Copyright: See the file inst/COPYRIGHTS
+Encoding: UTF-8
+Depends: R (>= 4.1.0)
+Imports: av, Rcpp, Rdpack, rsacc, stats, tools, utils, worldr
+LinkingTo: Rcpp
+RdMacros: Rdpack
+Suggests: testthat (>= 3.0.0)
+Config/testthat/edition: 3
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.1.1

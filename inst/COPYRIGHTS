@@ -1,0 +1,9 @@
+voxitr is distributed under the GNU General Public License, version 3 or later.
+
+It is a port of the MATLAB toolbox Voxit, copyright Lee M. Miller
+(https://github.com/MillerLab-UCDavis/Voxit), GNU General Public License, version 3.
+
+Voxit includes two functions from the MATLAB File Exchange. voxitr computes the same
+results with code of its own:
+  calc_lz_complexity, copyright (C) 2012 Quang Thai (File Exchange 38211)
+  contiguous, by David Fass (File Exchange 5658)

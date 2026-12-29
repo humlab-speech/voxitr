@@ -1,0 +1,473 @@
+#' voxitr: prosodic measures of the Voxit toolbox
+#'
+#' A port of the MATLAB toolbox Voxit \insertCite{MacArthur2018}{voxitr}.
+#' [voxit_files()] measures recordings on disk. [voxit_prep()] and
+#' [voxit_analysis()] are the two steps behind it, for signals in memory.
+#'
+#' @references \insertAllCited{}
+#' @useDynLib voxitr, .registration = TRUE
+#' @importFrom Rcpp evalCpp
+#' @importFrom Rdpack reprompt
+#' @importFrom stats cor median pt quantile sd
+#' @importFrom utils head read.csv tail write.csv
+#' @keywords internal
+"_PACKAGE"
+
+# The measures that voxitAnalysisWrapper.m writes to file
+csv_measures <- c("f0Mean", "f0Range95percent", "f0Entropy", "f0MeanAbsVelocity", "f0MeanAbsAccel",
+  "PauseCount", "PauseRate", "PauseDutyCycle", "MeanPauseDuration", "ComplexityAllPauses",
+  "ComplexitySyllables", "ComplexityPhrases", "IntensitySegmentRange95percent",
+  "IntensityMeanAbsVelocity", "IntensityMeanAbsAccel", "Dynamism")
+
+#' Pitch, voicing and intensity contours for Voxit
+#'
+#' The first step of Voxit. Pitch and voicing come from SAcC
+#' \insertCite{Lee2012}{voxitr} through [rsacc::sacc()], and intensity from the
+#' WORLD vocoder \insertCite{Morise2016}{voxitr} through [worldr::harvest()] and
+#' [worldr::cheaptrick()].
+#'
+#' SAcC has a frame every 10 ms and WORLD every 5 ms. A WORLD frame between two
+#' voiced SAcC frames gets their mean F0; with an unvoiced neighbour it is
+#' unvoiced.
+#'
+#' Intensity is the sum over frequency of the spectral envelope, after division
+#' by the largest value in the whole recording.
+#'
+#' The original also resynthesises the signal but discards the result, so that
+#' step is left out here. See [worldr::synthesis()] for resynthesis.
+#'
+#' @param x Numeric vector with the samples of one channel, between -1 and 1.
+#' @param fs Sampling frequency in Hz, a whole number.
+#' @param drift Optional output of the pitch tracker Drift: a data frame with
+#'   times in seconds (multiples of 10 ms) in the first column and F0 in Hz, 0
+#'   when unvoiced, in the second.
+#' @param gentle Optional output of the forced aligner Gentle: a data frame with
+#'   one row per word and the columns `start` and `end`, in seconds (multiples of
+#'   10 ms), `NA` for words that were not aligned.
+#' @param spect_keep Also return the spectral envelope and the aperiodicity.
+#' @param sacc_resynth Replace the F0 of WORLD in `f0_parameter` by that of SAcC
+#'   where SAcC finds voicing.
+#'
+#' @returns A list for [voxit_analysis()]:
+#'   \describe{
+#'     \item{`samplingFrequency`}{Sampling frequency in Hz.}
+#'     \item{`f0_parameter`}{List of `temporal_positions` (s), `f0` (Hz) and `vuv`
+#'       (1 when voiced) from WORLD.}
+#'     \item{`spectrum_parameter`}{List with `linPower`, the intensity of each
+#'       frame, and with `spect_keep` also `spectrogram`.}
+#'     \item{`source_parameter`}{With `spect_keep`, list with `aperiodicity`.}
+#'     \item{`SAcC`}{List of `f0` and `vuv` from SAcC in the frames of WORLD.}
+#'     \item{`drift`, `gentle`}{The optional input in the form that the analysis
+#'       needs.}
+#'   }
+#' @references \insertAllCited{}
+#' @seealso [voxit_analysis()]
+#' @examples
+#' fs <- 16000
+#' t <- seq(0, 1.5, by = 1 / fs)
+#' f0 <- 120 + 20 * sin(2 * pi * t)
+#' x <- 0.1 * rowSums(sapply(1:10, function(h) sin(2 * pi * h * cumsum(f0) / fs) / h))
+#' x <- x * (t < 0.5 | t > 0.8) + 1e-4 * sin(1e5 * t^2)
+#' p <- voxit_prep(x, fs)
+#' plot(p$f0_parameter$temporal_positions, p$SAcC$f0, xlab = "Time (s)", ylab = "F0 (Hz)")
+#' @export
+voxit_prep <- function(x, fs, drift = NULL, gentle = NULL, spect_keep = FALSE, sacc_resynth = FALSE) {
+  world <- worldr::harvest(x, fs)
+  spectrum <- worldr::cheaptrick(x, fs, world)
+  sacc <- rsacc::sacc(x, fs)
+  t <- world$temporal_positions
+  t_sacc <- mround(sacc$temporal_positions * 1000) / 1000
+  s <- list(samplingFrequency = fs, f0_parameter = world[c("temporal_positions", "f0", "vuv")])
+  sp <- spectrum$spectrogram
+  s$spectrum_parameter <- list(linPower = colSums(sp / max(sp)))
+  if (spect_keep) {
+    s$spectrum_parameter$spectrogram <- sp
+    s$source_parameter <- list(aperiodicity = worldr::d4c(x, fs, world)$aperiodicity)
+  }
+  f0 <- to_grid(t_sacc, sacc$f0, t)
+  s$SAcC <- list(f0 = f0, vuv = as.numeric(f0 > 0))
+  if (sacc_resynth) {
+    s$f0_parameter$f0[f0 > 0] <- f0[f0 > 0]
+    s$f0_parameter$vuv[f0 > 0] <- 1
+  }
+  if (!is.null(drift)) {
+    if (!is.data.frame(drift) || ncol(drift) < 2L || !is.numeric(drift[[1]]) || !is.numeric(drift[[2]]))
+      stop("`drift` must be a data frame with numeric times and F0 in its first two columns.", call. = FALSE)
+    f0 <- drift[[2]][match(t_sacc, drift[[1]])]
+    f0[is.na(f0)] <- 0
+    interp <- to_grid(t_sacc, f0, t)
+    s$drift <- list(tdrift = t_sacc, f0drift = f0, vuvdrift = as.numeric(f0 > 0),
+                    f0interp = interp, vuvinterp = as.numeric(interp > 0))
+  }
+  if (!is.null(gentle)) {
+    if (!is.data.frame(gentle) || !is.numeric(gentle$start) || !is.numeric(gentle$end) || all(is.na(gentle$end)))
+      stop("`gentle` must be a data frame with the numeric columns `start` and `end`.", call. = FALSE)
+    times <- mround(cbind(gentle$start, gentle$end) * 1e4) / 1e4
+    if (any(abs(times * 100 - round(times * 100)) > 1e-6, na.rm = TRUE))
+      stop("The times in `gentle` must be multiples of 10 ms.", call. = FALSE)
+    s$gentle <- list(Gtimes = times, fsG = 100)
+  }
+  s
+}
+
+#' Voxit's measures of pitch, intensity, pauses and rhythm
+#'
+#' The second step of Voxit \insertCite{MacArthur2018}{voxitr}: turns the
+#' contours from [voxit_prep()] into measures.
+#'
+#' Pitch is in octaves relative to the mean (of log F0) of the recording.
+#' Velocity and acceleration are computed inside voiced stretches longer than
+#' 100 ms, after Savitzky-Golay smoothing \insertCite{Savitzky1964}{voxitr} over 7
+#' frames. Entropy is that of a histogram with 25 bins from one octave below the
+#' mean to one above.
+#'
+#' A pause is 100 ms to 3 s of unvoiced frames more than 10 dB below the 90th
+#' percentile of intensity. Silence at either end of the recording does not count.
+#'
+#' Complexity is the normalised complexity of
+#' \insertCite{LempelZiv1976;textual}{voxitr} times 100, see [lz_complexity()]. It
+#' is taken of the alternation of speech and pauses (`ComplexityAllPauses`), of
+#' voicing in stretches shorter than 400 ms (`ComplexitySyllables`), and of voicing
+#' with gaps shorter than 400 ms filled (`ComplexityPhrases`).
+#'
+#' `Dynamism` is `f0MeanAbsVelocity * f0Entropy + 0.439 * (ComplexitySyllables +
+#' ComplexityPhrases) / 2`.
+#'
+#' The original stops with an error when a recording has a single voiced stretch, as
+#' a sustained vowel does, or no frame that could belong to a pause. By default so
+#' does this function. `lenient = TRUE` returns the measures anyway: the one stretch is
+#' then the one phrase, and the pause count is 0.
+#'
+#' @param s A list from [voxit_prep()].
+#' @param lenient Return measures for recordings that the original cannot handle.
+#'
+#' @returns A list with the names of the original.
+#'   \describe{
+#'     \item{Settings}{`dminvoice`, `dminpause`, `dmaxpause` (s) and `pausethresh`
+#'       (dB).}
+#'     \item{Pitch}{`t`, `f0` (Hz), `f0Mean` (Hz), `f0Range` and `f0Range95percent`
+#'       (octaves), `f0Kurtosis` (0 for a normal distribution), `f0Entropy` (bits),
+#'       `f0Velocity` (octaves/s) and its `f0MeanVelocity`, `f0MeanAbsVelocity`,
+#'       `f0SignMeanVelocity`, `f0StdVelocity` and `f0SkewnessVelocity`, `f0Accel` and
+#'       its `f0MeanAccel`, `f0MeanAbsAccel`, `f0SignMeanAccel` and `f0StdAccel`.}
+#'     \item{Pauses}{`pausebounds` (first and last frame of each), `PauseDurations`
+#'       (s), `PauseCount`, `PauseRate` (per second), `PauseDutyCycle` (proportion of
+#'       time), `MeanPauseDuration`, and `PauseCount`, `PauseRate` and `PauseMean`
+#'       followed by `100`, `250`, `500`, `1000` or `2000` for pauses of at least that
+#'       many ms. `LongSilenceCount` counts silences of more than 3 frames; the original
+#'       meant 3 seconds.}
+#'     \item{Intensity}{`Intensity` (dB), `IntensityMean`, `IsegmentMeans` (dB, one per
+#'       voiced stretch), `IntensitySegmentRange95percent` (dB), `IntensityVelocity`
+#'       (dB/s) and `IntensityAccel` with the same summaries as for pitch, except
+#'       skewness.}
+#'     \item{Rhythm}{`ComplexityAllPauses`, `ComplexitySyllables` (`NaN` without
+#'       syllables), `ComplexityPhrases`.}
+#'     \item{Correlation}{`Corrf0Intensity` and `Corrf0IntensityPvalue`, between log F0
+#'       and intensity in the louder half of the voiced frames.}
+#'     \item{Composite}{`Dynamism`.}
+#'     \item{Contours}{`vuv` (1 when voiced) and `sps` (1 in speech, 0 in pauses).}
+#'     \item{With Drift data}{The pitch measures of the Drift contour, with the prefix
+#'       `Drift`.}
+#'     \item{With Gentle data}{`wpm` (words per minute), `Gentlesps`,
+#'       `GentlespsCrop`, `GentleComplexityAllPauses`, and the pause measures from the
+#'       gaps between words, with the prefix `Gentle`.}
+#'   }
+#' Accelerations are differences of velocity that are not divided by the frame period,
+#' as in the original, so they are in octaves (or dB) per second per frame.
+#' @references \insertAllCited{}
+#' @seealso [voxit_files()] for recordings on disk.
+#' @examples
+#' # Three voiced stretches in 4 seconds
+#' vuv <- numeric(800)
+#' vuv[c(50:200, 260:300, 400:700)] <- 1
+#' s <- list(
+#'   samplingFrequency = 16000,
+#'   f0_parameter = list(temporal_positions = (0:799) * 0.005),
+#'   SAcC = list(f0 = vuv * (150 + 30 * sin(1:800 / 40)), vuv = vuv),
+#'   spectrum_parameter = list(linPower = 0.1 + vuv * (2 + sin(1:800 / 25)))
+#' )
+#' a <- voxit_analysis(s)
+#' a[c("f0Mean", "f0Entropy", "PauseCount", "Dynamism")]
+#' @export
+voxit_analysis <- function(s, lenient = FALSE) {
+  t <- s$f0_parameter$temporal_positions
+  vuv <- s$SAcC$vuv
+  lin_power <- s$spectrum_parameter$linPower
+  if (length(t) < 2L || length(vuv) != length(t) || length(s$SAcC$f0) != length(t) || length(lin_power) != length(t))
+    stop("`s` must be a list as returned by voxit_prep().", call. = FALSE)
+  n <- length(t)
+  ts <- t[2] - t[1]
+  seconds <- t[n]
+  a <- list(dminvoice = 0.1, dminpause = 0.1, dmaxpause = 3, pausethresh = 10)
+
+  a <- c(a, pitch_measures(t, s$SAcC$f0, vuv, ts, a$dminvoice))
+  if (!is.null(s$drift)) {
+    d <- s$drift
+    drift <- pitch_measures(d$tdrift, d$f0drift, d$vuvdrift, d$tdrift[2] - d$tdrift[1], a$dminvoice)
+    a <- c(a, stats::setNames(drift, paste0("Drift", names(drift))))
+  }
+
+  # Pauses from intensity
+  log_power <- 10 * log10(lin_power)
+  quiet <- log_power < mquantile(log_power, 0.9) - a$pausethresh & vuv == 0
+  p <- runs(quiet)
+  if (!nrow(p) && !lenient)
+    stop("No frame is quiet enough for a pause, which the original cannot handle. Try `lenient = TRUE`.", call. = FALSE)
+  onset <- 1
+  offset <- n
+  if (nrow(p) && p[1, 1] == 1) {
+    onset <- p[1, 2]
+    p <- p[-1, , drop = FALSE]
+    if (!nrow(p) && !lenient)
+      stop("The only pause is at the start, which the original cannot handle. Try `lenient = TRUE`.", call. = FALSE)
+  }
+  if (nrow(p) && p[nrow(p), 2] == n) {
+    offset <- p[nrow(p), 1]
+    p <- p[-nrow(p), , drop = FALSE]
+  }
+  frames <- p[, 2] - p[, 1] + 1
+  pauses <- p[frames >= a$dminpause / ts & frames <= a$dmaxpause / ts, , drop = FALSE]
+  a$pausebounds <- pauses
+  a <- c(a, pause_measures((pauses[, 2] - pauses[, 1] + 1) * ts, seconds))
+  a$LongSilenceCount <- sum(frames > a$dmaxpause)   # frames compared with seconds, as in the original
+
+  if (!is.null(s$gentle)) a <- c(a, gentle_measures(s$gentle, a$dminpause, a$dmaxpause))
+
+  # Intensity, in voiced frames only
+  voiced <- runs(vuv == 1)
+  long <- voiced[voiced[, 2] - voiced[, 1] > mround(a$dminvoice / ts), , drop = FALSE]
+  a$Intensity <- log_power
+  a$IntensityMean <- 10^(mean(log_power[vuv > 0] / 10))
+  level <- lapply(seq_len(nrow(long)), function(i) 10 * log10(lin_power[long[i, 1]:long[i, 2]] / a$IntensityMean))
+  a$IsegmentMeans <- vapply(level, mean, 0)
+  a$IntensitySegmentRange95percent <- mquantile(a$IsegmentMeans, 0.975) - mquantile(a$IsegmentMeans, 0.025)
+  a <- c(a, change_measures(level, ts, "Intensity"))
+  a$IntensitySkewnessVelocity <- NULL               # the original has this for pitch only
+
+  # Rhythm
+  sps <- numeric(n)
+  sps[fill(cbind(c(onset, pauses[, 2] + 1), c(pauses[, 1] - 1, offset)))] <- 1
+  a$ComplexityAllPauses <- lz_complexity(sps)
+  limit <- 0.4 / ts
+  syl <- voiced[voiced[, 2] - voiced[, 1] < limit, , drop = FALSE]
+  if (nrow(syl) > 1) {                              # shorten long gaps to 400 ms
+    gap <- syl[-1, 1] - syl[-nrow(syl), 2]
+    syl <- syl - c(0, cumsum(ifelse(gap > limit, gap - mround(limit), 0)))
+  }
+  a$ComplexitySyllables <- NaN
+  if (nrow(syl)) {
+    rhythm <- numeric(max(syl))
+    rhythm[fill(syl)] <- 1
+    a$ComplexitySyllables <- lz_complexity(rhythm)
+  }
+  if (nrow(voiced) == 1 && !lenient)
+    stop("The recording has a single voiced stretch, which the original cannot handle. Try `lenient = TRUE`.", call. = FALSE)
+  phrase <- vuv
+  short <- which(voiced[-1, 1] - voiced[-nrow(voiced), 2] < limit)
+  phrase[fill(cbind(voiced[short, 2], voiced[short + 1, 1]))] <- 1
+  a$ComplexityPhrases <- lz_complexity(phrase)
+
+  # Pitch and intensity in the louder half of the voiced frames
+  i <- which(vuv != 0)
+  i <- i[log_power[i] > mquantile(log_power[i], 0.5)]
+  r <- if (length(i) > 1) suppressWarnings(cor(log_power[i], log2(s$SAcC$f0[i]))) else NaN
+  a$Corrf0Intensity <- r
+  a$Corrf0IntensityPvalue <- if (length(i) > 2) 2 * pt(-abs(r) * sqrt((length(i) - 2) / (1 - r^2)), length(i) - 2) else NaN
+
+  a$Dynamism <- a$f0MeanAbsVelocity * a$f0Entropy + (a$ComplexitySyllables + a$ComplexityPhrases) / 2 * 0.439
+  a$vuv <- vuv
+  a$sps <- sps
+  a
+}
+
+#' Run Voxit on recordings
+#'
+#' Reads each recording, runs [voxit_prep()] and [voxit_analysis()], and collects the
+#' 16 measures that Voxit writes to file \insertCite{MacArthur2018}{voxitr}.
+#'
+#' Files next to a recording `name.wav` called `name.drift.csv` and `name.gentle.csv`
+#' are used too. The first has a header and the columns time and F0. The second has no
+#' header and the columns word, aligned word, start and end.
+#'
+#' Only the first channel is used. Samples are read as 16 to 32-bit integers, which is
+#' exact for uncompressed files. Decoders of compressed formats differ in
+#' their last digits, so for MP3 or AAC files expect small differences from MATLAB.
+#'
+#' A recording that cannot be analysed gives a row of missing values and a warning. In the
+#' original it ends the whole run.
+#'
+#' @param path A folder, whose recordings are all analysed, or the paths of recordings.
+#' @param output Folder for the csv files that Voxit writes: `voxitResults_<folder>.csv` with
+#'   the returned table, and `<recording>_DataArray.csv` with the time, the F0 and
+#'   whether there is speech in each frame. `NULL` writes nothing.
+#' @inheritParams voxit_analysis
+#'
+#' @returns A data frame with a row for each recording: `file`, `f0Mean`,
+#'   `f0Range95percent`, `f0Entropy`, `f0MeanAbsVelocity`, `f0MeanAbsAccel`, `PauseCount`,
+#'   `PauseRate`, `PauseDutyCycle`, `MeanPauseDuration`, `ComplexityAllPauses`,
+#'   `ComplexitySyllables`, `ComplexityPhrases`, `IntensitySegmentRange95percent`,
+#'   `IntensityMeanAbsVelocity`, `IntensityMeanAbsAccel` and `Dynamism`. See
+#'   [voxit_analysis()] for what they mean.
+#' @references \insertAllCited{}
+#' @examples
+#' \dontrun{
+#' voxit_files("recordings", output = "recordings")
+#' }
+#' @export
+voxit_files <- function(path = ".", output = NULL, lenient = FALSE) {
+  folder <- if (length(path) == 1L && dir.exists(path)) path else dirname(path[1])
+  if (length(path) == 1L && dir.exists(path))
+    path <- list.files(path, "[.](wav|mp3|m4a|mp4|flac|ogg|aiff|aif|aifc)$", full.names = TRUE, ignore.case = TRUE)
+  if (!length(path)) stop("No recordings found.", call. = FALSE)
+  if (!all(file.exists(path))) stop("File not found: ", path[!file.exists(path)][1], call. = FALSE)
+  if (!is.null(output) && !dir.exists(output)) stop("`output` must be an existing folder.", call. = FALSE)
+  rows <- lapply(path, function(f) tryCatch({
+    root <- tools::file_path_sans_ext(f)
+    wav <- read_recording(f)
+    drift <- paste0(root, ".drift.csv")
+    gentle <- paste0(root, ".gentle.csv")
+    a <- voxit_analysis(voxit_prep(
+      wav$x, wav$fs,
+      drift = if (file.exists(drift)) read.csv(drift),
+      gentle = if (file.exists(gentle)) read.csv(gentle, header = FALSE, col.names = c("word", "aligned", "start", "end"))
+    ), lenient)
+    if (!is.null(output))
+      write.csv(data.frame(time_s = a$t, pitch_hz = a$f0, speech_no_speech = a$sps),
+                file.path(output, paste0(basename(root), "_DataArray.csv")), row.names = FALSE, quote = FALSE)
+    unlist(a[csv_measures])
+  }, error = function(e) {
+    warning(basename(f), ": ", conditionMessage(e), call. = FALSE)
+    stats::setNames(rep(NA_real_, length(csv_measures)), csv_measures)
+  }))
+  out <- data.frame(file = basename(path), do.call(rbind, rows))
+  if (!is.null(output))
+    write.csv(out, file.path(output, paste0("voxitResults_", basename(normalizePath(folder)), ".csv")), row.names = FALSE)
+  out
+}
+
+#' Lempel-Ziv complexity of a binary sequence
+#'
+#' The number of components in the exhaustive history of a sequence
+#' \insertCite{LempelZiv1976}{voxitr}, normalised by the length `n` as
+#' `100 * count / (n / log2(n))`.
+#'
+#' The result is that of `100 * calc_lz_complexity(x, 'exhaustive', 1)` in the MATLAB
+#' code, but computed in linear time.
+#'
+#' @param x Logical or numeric vector. Values other than 0 count as `TRUE`.
+#'
+#' @returns The normalised complexity, or `NaN` for fewer than 2 values.
+#' @references \insertAllCited{}
+#' @examples
+#' lz_complexity(rep(c(0, 1), 50))
+#' lz_complexity(c(0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1))
+#' @export
+lz_complexity <- function(x) {
+  if (!(is.numeric(x) || is.logical(x)) || anyNA(x))
+    stop("`x` must be a logical or numeric vector without missing values.", call. = FALSE)
+  n <- length(x)
+  if (n < 2L) return(NaN)
+  100 * (lz_count_cpp(x != 0) / (n / log2(n)))
+}
+
+# Helpers -----------------------------------------------------------------------------------------
+
+# First channel, scaled to -1 to 1
+read_recording <- function(file) {
+  wav <- av::read_audio_bin(file)
+  list(x = wav[seq(1, length(wav), by = attr(wav, "channels"))] / 2^31, fs = attr(wav, "sample_rate"))
+}
+
+mround <- function(x) sign(x) * floor(abs(x) + 0.5)                  # halves away from zero
+mquantile <- function(x, p) if (length(x)) quantile(x, p, type = 5, names = FALSE, na.rm = TRUE) else NaN
+msd <- function(x) if (length(x) > 1) sd(x) else if (length(x)) 0 else NaN
+moment_ratio <- function(x, k) { d <- x - mean(x); mean(d^k) / mean(d^2)^(k / 2) }
+
+# First and last index of each run of TRUE
+runs <- function(x) {
+  d <- diff(c(0L, as.integer(x), 0L))
+  cbind(which(d == 1L), which(d == -1L) - 1L)
+}
+
+# All indices inside the bounds. Bounds that end before they start are empty.
+fill <- function(b) {
+  b <- b[b[, 1] <= b[, 2], , drop = FALSE]
+  sequence(b[, 2] - b[, 1] + 1, b[, 1])
+}
+
+# F0 at the times `at`: the value at that very time, or else the mean of the neighbours if both are voiced
+to_grid <- function(t, f0, at) {
+  exact <- match(at, t)
+  low <- findInterval(at, t)
+  low[low == 0L] <- NA
+  a <- f0[low]
+  b <- f0[low + 1L]
+  out <- ifelse(is.na(exact), ifelse(a > 0 & b > 0, (a + b) / 2, 0), f0[exact])
+  out[is.na(out)] <- 0
+  out
+}
+
+# Savitzky-Golay smoothing, degree 2 over 7 points, with the fitted parabola at the ends
+sgolay <- local({
+  v <- outer(-3:3, 0:2, `^`)
+  hat <- v %*% solve(crossprod(v), t(v))
+  function(y) {
+    n <- length(y)
+    if (n < 7L) stop("A voiced stretch is shorter than 7 frames.", call. = FALSE)
+    c(hat[1:3, ] %*% y[1:7], stats::embed(y, 7) %*% hat[4, 7:1], hat[5:7, ] %*% y[(n - 6):n])
+  }
+})
+
+# Velocity and acceleration within segments, and their summaries
+change_measures <- function(segments, ts, prefix) {
+  v <- as.numeric(unlist(lapply(segments, function(y) diff(y) / ts)))
+  a <- as.numeric(unlist(lapply(segments, function(y) diff(diff(y)) / ts)))
+  out <- list(Velocity = v, MeanVelocity = mean(v), MeanAbsVelocity = mean(abs(v)), SignMeanVelocity = sign(mean(v)),
+              StdVelocity = msd(v), SkewnessVelocity = moment_ratio(v, 3),
+              Accel = a, MeanAccel = mean(a), MeanAbsAccel = mean(abs(a)), SignMeanAccel = sign(mean(a)), StdAccel = msd(a))
+  stats::setNames(out, paste0(prefix, names(out)))
+}
+
+pitch_measures <- function(t, f0, vuv, ts, min_voiced) {
+  voiced <- runs(vuv == 1)
+  if (!nrow(voiced)) stop("No voiced frames.", call. = FALSE)
+  long <- voiced[voiced[, 2] - voiced[, 1] > mround(min_voiced / ts), , drop = FALSE]
+  f0_mean <- 2^mean(log2(f0[vuv > 0]))
+  octaves <- log2(f0) - log2(f0_mean)
+  o <- octaves[vuv > 0]
+  # Bins closed on the left, the last also on the right
+  inside <- octaves[octaves >= -1 & octaves <= 1]
+  p <- tabulate(findInterval(inside, -1 + 2 * (0:25) / 25, rightmost.closed = TRUE), 25) / length(inside)
+  c(list(t = t, f0 = f0, f0Mean = f0_mean, f0Range = max(o) - min(o),
+         f0Range95percent = mquantile(o, 0.975) - mquantile(o, 0.025), f0Kurtosis = moment_ratio(o, 4) - 3,
+         f0Entropy = -sum(ifelse(p == 0, 0, p * log2(p)))),
+    change_measures(lapply(seq_len(nrow(long)), function(i) sgolay(octaves[long[i, 1]:long[i, 2]])), ts, "f0"))
+}
+
+pause_measures <- function(d, seconds) {
+  out <- list(PauseDurations = d, PauseCount = length(d), PauseRate = length(d) / seconds,
+              PauseDutyCycle = sum(d) / seconds, MeanPauseDuration = mean(d))
+  for (ms in c(100, 250, 500, 1000, 2000)) {
+    k <- d >= ms / 1000
+    out[[paste0("PauseCount", ms)]] <- sum(k)
+    out[[paste0("PauseRate", ms)]] <- sum(k) / seconds
+    out[[paste0("PauseMean", ms)]] <- mean(d[k])
+  }
+  out
+}
+
+gentle_measures <- function(g, min_pause, max_pause) {
+  w <- g$Gtimes
+  n <- nrow(w)
+  seconds <- tail(w[!is.na(w[, 2]), 2], 1)
+  gap <- w[-1, 1] - w[-n, 2]
+  k <- which(gap >= min_pause & gap <= max_pause)
+  sps <- rep(1, mround(seconds * g$fsG))
+  sps[fill(cbind(mround(w[k, 2] * g$fsG) + 1, mround(w[k + 1, 1] * g$fsG) - 1))] <- 0
+  first <- w[!is.na(w[, 1]), 1][1]
+  crop <- sps[mround(first * g$fsG + 1):length(sps)]
+  pauses <- pause_measures(gap[k], seconds)
+  names(pauses) <- sub("^MeanPause", "GentleMeanPause", sub("^Pause", "GentlePause", names(pauses)))
+  c(list(wpm = n / seconds * 60, Gentlesps = sps, GentlespsCrop = crop), pauses,
+    list(GentleLongSilenceCount = sum(gap > max_pause, na.rm = TRUE), GentleComplexityAllPauses = lz_complexity(crop)))
+}

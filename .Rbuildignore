@@ -1,0 +1,5 @@
+^tools$
+^QUIRKS\.md$
+^\.gitignore$
+^voxitr\.Rcheck$
+^voxitr_.*\.tar\.gz$
