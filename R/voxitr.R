@@ -73,16 +73,16 @@ csv_measures <- c("f0Mean", "f0Range95percent", "f0Entropy", "f0MeanAbsVelocity"
 #' @export
 voxit_prep <- function(x, fs, drift = NULL, gentle = NULL, spect_keep = FALSE, sacc_resynth = FALSE) {
   world <- worldr::harvest(x, fs)
-  spectrum <- worldr::cheaptrick(x, fs, world)
   sacc <- rsacc::sacc(x, fs)
   t <- world$temporal_positions
   t_sacc <- mround(sacc$temporal_positions * 1000) / 1000
   s <- list(samplingFrequency = fs, f0_parameter = world[c("temporal_positions", "f0", "vuv")])
-  sp <- spectrum$spectrogram
-  s$spectrum_parameter <- list(linPower = colSums(sp / max(sp)))
   if (spect_keep) {
-    s$spectrum_parameter$spectrogram <- sp
+    sp <- worldr::cheaptrick(x, fs, world)$spectrogram
+    s$spectrum_parameter <- list(linPower = colSums(sp) / max(sp), spectrogram = sp)
     s$source_parameter <- list(aperiodicity = worldr::d4c(x, fs, world)$aperiodicity)
+  } else {
+    s$spectrum_parameter <- list(linPower = worldr::envelope_power(x, fs, world))
   }
   f0 <- to_grid(t_sacc, sacc$f0, t)
   s$SAcC <- list(f0 = f0, vuv = as.numeric(f0 > 0))
