@@ -32,6 +32,9 @@
 - [`voxit_analysis()`](https://humlab-speech.github.io/voxitr/reference/voxit_analysis.md)
   explains what is wrong when `s` is not a list from
   [`voxit_prep()`](https://humlab-speech.github.io/voxitr/reference/voxit_prep.md).
+- Long recordings need less memory: 10 minutes at 48 kHz peak at 0.8 GB
+  instead of 2.3 GB, with identical measures. This comes mostly from
+  rsacc and worldr, so update those too.
 
 ## voxitr 0.1.0
 
