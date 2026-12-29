@@ -14,7 +14,9 @@
 
 - A recording with a single voiced stretch stops the original, at `voxitAnalysis.m` line 405. All five sustained vowels of
   superassp in the tests do this. So does a recording without any quiet frame. These stay errors, unless `lenient = TRUE`.
-- `voxit_files()` goes on after such an error, with a row of missing values and a warning.
+- `voxit_files()` goes on after such an error, with a row of missing values and a warning. It looks for a single voiced
+  stretch before the slow part of the analysis, so with more than one problem the warning may name another one than the
+  original would.
 - Line 282, `1:size(ixGpauses)`, is an error in recent versions of MATLAB, so there Gentle files cannot be used at all.
   The port does what older versions did. The reference comes from a copy with `1:size(ixGpauses,1)`.
 - `xlsread` cannot read csv files on macOS, so there Drift and Gentle files cannot be used either. The reference
@@ -28,7 +30,10 @@
   generator, so their frames of digital silence differ from those of a run on their own. The 16 reported measures do not use them,
   except through the 90th percentile of intensity and the search for pauses, where the difference has no effect.
 - `voxit_prep()` does not resynthesise the signal; the original throws the result away.
-- Results are returned, not saved as `_Vobj.mat` files, and the `file` column holds the name of the recording.
+- Results are returned, not saved as `_Vobj.mat` files, and the `file` column holds the name of the recording, or its
+  path when several have the same name.
+- `voxit_files()` refuses recordings that would write to the same `_DataArray.csv`, such as `a.wav` and `a.flac`.
+- Intensity is `colSums(s) / max(s)` instead of `colSums(s / max(s))`, which saves memory and changes the last digits only.
 - Recordings are not copied to names without special characters, and code is not archived next to the data.
 
 ## Not ported

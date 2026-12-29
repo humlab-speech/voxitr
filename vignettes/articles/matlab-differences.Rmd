@@ -1,0 +1,7 @@
+---
+title: "Differences from MATLAB"
+---
+
+```{r, echo = FALSE, results = "asis"}
+cat(readLines("../../QUIRKS.md")[-1], sep = "\n")
+```

@@ -2,7 +2,7 @@
 % Please edit documentation in R/voxitr.R
 \name{voxit_files}
 \alias{voxit_files}
-\title{Run Voxit on recordings}
+\title{Prosodic measures of recordings}
 \usage{
 voxit_files(path = ".", output = NULL, lenient = FALSE, cores = 1L)
 }
@@ -19,34 +19,49 @@ whether there is speech in each frame. \code{NULL} writes nothing.}
 analysed one by one.}
 }
 \value{
-A data frame with a row for each recording: \code{file}, \code{f0Mean},
+A data frame with a row for each recording: \code{file} (the name, or the path if several
+recordings have the same name), \code{f0Mean},
 \code{f0Range95percent}, \code{f0Entropy}, \code{f0MeanAbsVelocity}, \code{f0MeanAbsAccel}, \code{PauseCount},
 \code{PauseRate}, \code{PauseDutyCycle}, \code{MeanPauseDuration}, \code{ComplexityAllPauses},
 \code{ComplexitySyllables}, \code{ComplexityPhrases}, \code{IntensitySegmentRange95percent},
 \code{IntensityMeanAbsVelocity}, \code{IntensityMeanAbsAccel} and \code{Dynamism}. See
-\code{\link[=voxit_analysis]{voxit_analysis()}} for what they mean.
+\code{\link[=voxit_analysis]{voxit_analysis()}} for how to read them.
 }
 \description{
-Reads each recording, runs \code{\link[=voxit_prep]{voxit_prep()}} and \code{\link[=voxit_analysis]{voxit_analysis()}}, and collects the
-16 measures that Voxit writes to file \insertCite{MacArthur2018}{voxitr}.
+Give it a folder with recordings and get a table with one row for each and the 16 measures of Voxit
+\insertCite{MacArthur2018}{voxitr}. With \code{output} it also writes the csv files that Voxit writes.
 }
 \details{
-Files next to a recording \code{name.wav} called \code{name.drift.csv} and \code{name.gentle.csv}
-are used too. The first has a header and the columns time and F0. The second has no
-header and the columns word, aligned word, start and end.
+All common formats work: wav, flac, aiff, ogg, mp3, m4a and mp4. Only the first channel is used.
+Uncompressed files give the values of MATLAB; compressed ones may differ a little, because decoders do.
 
-Only the first channel is used. Samples are read as 16 to 32-bit integers, which is
-exact for uncompressed files. Decoders of compressed formats differ in
-their last digits, so for MP3 or AAC files expect small differences from MATLAB.
+A recording that cannot be analysed gives a row of missing values and a warning with the reason, and
+the others go on. The most common reason is a single voiced stretch, as in a sustained vowel. Use
+\code{lenient = TRUE} to get the measures that can be computed for those too.
 
-A recording that cannot be analysed gives a row of missing values and a warning. In the
-original it ends the whole run.
+With \code{output}, recordings need different names, apart from the extension and upper or lower case, because the
+csv files are named after them. The function stops before it computes anything if they do not.
 }
+\section{Data from Drift and Gentle}{
+
+Files next to a recording \code{name.wav} called \code{name.drift.csv} and \code{name.gentle.csv} are read too, and
+problems in them are reported. They do not change the 16 measures; use \code{\link[=voxit_prep]{voxit_prep()}} and \code{\link[=voxit_analysis]{voxit_analysis()}} to
+get the measures based on them. The first has a header and the columns time and F0. The second has
+no header and the columns word, aligned word, start and end.
+}
+
 \examples{
-\dontrun{
-voxit_files("recordings", output = "recordings")
-}
+# Three synthetic recordings: varied pitch, flat pitch and a sustained vowel
+folder <- system.file("extdata", package = "voxitr")
+m <- voxit_files(folder, output = tempdir(), lenient = TRUE)
+m[c("file", "f0Mean", "f0Range95percent", "PauseCount", "Dynamism")]
+
+contour <- read.csv(file.path(tempdir(), "lively_DataArray.csv"))
+head(contour)
 }
 \references{
 \insertAllCited{}
+}
+\seealso{
+\code{vignette("voxitr")} for a worked example.
 }

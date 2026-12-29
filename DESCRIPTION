@@ -22,7 +22,8 @@ Imports: av, parallel, Rcpp, Rdpack, rsacc, stats, tools, utils, worldr
 LinkingTo: Rcpp
 RdMacros: Rdpack
 Remotes: humlab-speech/rsacc, humlab-speech/worldr
-Suggests: testthat (>= 3.0.0)
+Suggests: knitr, rmarkdown, testthat (>= 3.0.0)
+VignetteBuilder: knitr
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)
 Config/roxygen2/version: 8.1.1

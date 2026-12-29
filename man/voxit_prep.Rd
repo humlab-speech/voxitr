@@ -46,22 +46,25 @@ needs.}
 }
 }
 \description{
-The first step of Voxit. Pitch and voicing come from SAcC
-\insertCite{Lee2012}{voxitr} through \code{\link[rsacc:sacc]{rsacc::sacc()}}, and intensity from the
-WORLD vocoder \insertCite{Morise2016}{voxitr} through \code{\link[worldr:harvest]{worldr::harvest()}} and
-\code{\link[worldr:cheaptrick]{worldr::cheaptrick()}}.
+Turns a signal into the contours that \code{\link[=voxit_analysis]{voxit_analysis()}} measures. Use it for signals that
+are already in R, or to plot the contours. For recordings on disk, \code{\link[=voxit_files]{voxit_files()}} does both steps.
 }
 \details{
-SAcC has a frame every 10 ms and WORLD every 5 ms. A WORLD frame between two
-voiced SAcC frames gets their mean F0; with an unvoiced neighbour it is
-unvoiced.
+\code{p$f0_parameter$temporal_positions} holds the times of the frames, 5 ms apart. \code{p$SAcC$f0}
+and \code{p$spectrum_parameter$linPower} hold the pitch and intensity that the measures are based on.
+Intensity is relative to the largest value in the spectral envelope of the recording, so it can be
+compared within a recording, not between recordings.
 
-Intensity is the sum over frequency of the spectral envelope, after division
-by the largest value in the whole recording.
-
-The original also resynthesises the signal but discards the result, so that
-step is left out here. See \code{\link[worldr:synthesis]{worldr::synthesis()}} for resynthesis.
+The input is checked before anything is computed. A minute of speech takes about 2 seconds.
 }
+\section{Method}{
+
+Pitch and voicing come from SAcC \insertCite{Lee2012}{voxitr} through \code{\link[rsacc:sacc]{rsacc::sacc()}}, every
+10 ms. A frame between two voiced ones gets their mean F0; next to an unvoiced one it is unvoiced.
+Intensity is the sum over frequency of the spectral envelope of WORLD
+\insertCite{Morise2016}{voxitr}, see \code{\link[worldr:harvest]{worldr::harvest()}} and \code{\link[worldr:cheaptrick]{worldr::cheaptrick()}}.
+}
+
 \examples{
 fs <- 16000
 t <- seq(0, 1.5, by = 1 / fs)

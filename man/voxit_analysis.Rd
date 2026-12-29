@@ -47,32 +47,51 @@ Accelerations are differences of velocity that are not divided by the frame peri
 as in the original, so they are in octaves (or dB) per second per frame.
 }
 \description{
-The second step of Voxit \insertCite{MacArthur2018}{voxitr}: turns the
-contours from \code{\link[=voxit_prep]{voxit_prep()}} into measures.
+Computes all measures of Voxit \insertCite{MacArthur2018}{voxitr} from the contours that
+\code{\link[=voxit_prep]{voxit_prep()}} returns. \code{\link[=voxit_files]{voxit_files()}} reports the 16 most important ones for recordings on disk.
 }
-\details{
-Pitch is in octaves relative to the mean (of log F0) of the recording.
-Velocity and acceleration are computed inside voiced stretches longer than
-100 ms, after Savitzky-Golay smoothing \insertCite{Savitzky1964}{voxitr} over 7
-frames. Entropy is that of a histogram with 25 bins from one octave below the
-mean to one above.
+\section{Reading the measures}{
 
-A pause is 100 ms to 3 s of unvoiced frames more than 10 dB below the 90th
-percentile of intensity. Silence at either end of the recording does not count.
-
-Complexity is the normalised complexity of
-\insertCite{LempelZiv1976;textual}{voxitr} times 100, see \code{\link[=lz_complexity]{lz_complexity()}}. It
-is taken of the alternation of speech and pauses (\code{ComplexityAllPauses}), of
-voicing in stretches shorter than 400 ms (\code{ComplexitySyllables}), and of voicing
-with gaps shorter than 400 ms filled (\code{ComplexityPhrases}).
-
-\code{Dynamism} is \code{f0MeanAbsVelocity * f0Entropy + 0.439 * (ComplexitySyllables + ComplexityPhrases) / 2}.
-
-The original stops with an error when a recording has a single voiced stretch, as
-a sustained vowel does, or no frame that could belong to a pause. By default so
-does this function. \code{lenient = TRUE} returns the measures anyway: the one stretch is
-then the one phrase, and the pause count is 0.
+\describe{
+\item{\code{f0Mean}}{Typical pitch in Hz: the mean of log F0, turned back into Hz.}
+\item{\code{f0Range95percent}}{Pitch range in octaves without the most extreme 5\% of frames. 1 means that the top
+has twice the frequency of the bottom.}
+\item{\code{f0Entropy}}{How evenly pitch is spread over the octave below and the octave above the mean. 0 when all
+frames share one step of 0.08 octaves, at most 4.64 when all 25 steps are used equally.}
+\item{\code{f0MeanAbsVelocity}, \code{f0MeanAbsAccel}}{Speed of pitch change, up or down, and how fast that speed
+changes. 0 for a constant pitch.}
+\item{\code{PauseCount}, \code{PauseRate}, \code{MeanPauseDuration}, \code{PauseDutyCycle}}{Number of pauses, pauses per
+second, their mean length in seconds, and the proportion of the time they take, from 0 to 1. The count
+grows with the length of the recording, so compare rates between recordings of different length.}
+\item{\code{ComplexityAllPauses}, \code{ComplexitySyllables}, \code{ComplexityPhrases}}{How irregular the pattern is of speech and
+pauses, of short voiced stretches, and of phrases. Low when the pattern repeats itself, around 100 when it
+is as unpredictable as tosses of a coin. See \code{\link[=lz_complexity]{lz_complexity()}}.}
+\item{\code{IntensitySegmentRange95percent}}{Difference in dB between the loudest and the softest voiced
+stretches.}
+\item{\code{IntensityMeanAbsVelocity}, \code{IntensityMeanAbsAccel}}{As for pitch, for changes of intensity.}
+\item{\code{Dynamism}}{One number that rises with the speed and spread of pitch and with the irregularity of
+rhythm: \code{f0MeanAbsVelocity * f0Entropy + 0.439 * (ComplexitySyllables + ComplexityPhrases) / 2}.}
 }
+}
+
+\section{Recordings that cannot be analysed}{
+
+The original stops with an error when a recording has a single voiced stretch, as a sustained vowel
+does, or no frame that is quiet enough for a pause. By default so does this function. With \code{lenient = TRUE} it
+returns the measures anyway: the one stretch is then the one phrase, and the pause count is 0. Measures
+that need pauses or syllables stay \code{NaN}: \code{MeanPauseDuration}, and for a stretch of 400 ms or more
+\code{ComplexitySyllables} and with it \code{Dynamism}. A recording without voicing is always an error.
+}
+
+\section{Method}{
+
+Velocity and acceleration are computed inside voiced stretches longer than 100 ms, for pitch after
+Savitzky-Golay smoothing \insertCite{Savitzky1964}{voxitr} over 7 frames. A pause is 100 ms to 3 s of
+unvoiced frames more than 10 dB below the 90th percentile of intensity; silence at either end does not count.
+For complexity, a syllable is a voiced stretch shorter than 400 ms, and a phrase is voicing with gaps
+shorter than 400 ms filled.
+}
+
 \examples{
 # Three voiced stretches in 4 seconds
 vuv <- numeric(800)

@@ -10,6 +10,7 @@
 * `voxit_files()` finds out that a recording has no voicing, or a single voiced stretch without `lenient = TRUE`, before
   the slow part of the analysis. Some recordings that have more than one problem now warn about another one of them.
 * Warnings from `voxit_files()` always start with the name of the recording.
+* New vignette, `vignette("voxitr")`, and example recordings in `inst/extdata`.
 * `voxit_analysis()` explains what is wrong when `s` is not a list from `voxit_prep()`.
 
 # voxitr 0.1.0

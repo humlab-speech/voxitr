@@ -2,3 +2,8 @@
 *.so
 voxitr.Rcheck/
 voxitr_*.tar.gz
+docs/
+pkgdown-site/
+/doc/
+/Meta/
+vignettes/*.html

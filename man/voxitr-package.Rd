@@ -6,9 +6,13 @@
 \alias{voxitr-package}
 \title{voxitr: prosodic measures of the Voxit toolbox}
 \description{
-A port of the MATLAB toolbox Voxit \insertCite{MacArthur2018}{voxitr}.
-\code{\link[=voxit_files]{voxit_files()}} measures recordings on disk. \code{\link[=voxit_prep]{voxit_prep()}} and
-\code{\link[=voxit_analysis]{voxit_analysis()}} are the two steps behind it, for signals in memory.
+Measures of pitch, intensity, pauses and rhythm of recorded speech, as computed by the
+MATLAB toolbox Voxit \insertCite{MacArthur2018}{voxitr}.
+}
+\details{
+Start with \code{\link[=voxit_files]{voxit_files()}}, which takes a folder of recordings and returns a table with 16
+measures. For signals that are already in R, or to see the contours and all other measures, use
+\code{\link[=voxit_prep]{voxit_prep()}} and then \code{\link[=voxit_analysis]{voxit_analysis()}}.
 }
 \references{
 \insertAllCited{}

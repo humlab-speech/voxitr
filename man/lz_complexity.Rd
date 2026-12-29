@@ -13,17 +13,20 @@ lz_complexity(x)
 The normalised complexity, or \code{NaN} for fewer than 2 values.
 }
 \description{
-The number of components in the exhaustive history of a sequence
-\insertCite{LempelZiv1976}{voxitr}, normalised by the length \code{n} as
-\code{100 * count / (n / log2(n))}.
+Tells how irregular a sequence of zeros and ones is. The value is low when the sequence
+repeats itself, and around 100 for long random sequences with as many ones as zeros. Voxit uses it for the
+rhythm of pauses, syllables and phrases.
 }
 \details{
-The result is that of \code{100 * calc_lz_complexity(x, 'exhaustive', 1)} in the MATLAB
-code, but computed in linear time.
+Short sequences give higher values than long ones, so compare sequences of similar length.
+
+The value is \code{100 * count / (n / log2(n))}, where \code{n} is the length and \code{count} the number of components in
+the exhaustive history of the sequence \insertCite{LempelZiv1976}{voxitr}.
 }
 \examples{
-lz_complexity(rep(c(0, 1), 50))
-lz_complexity(c(0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1))
+lz_complexity(rep(c(0, 1), 500))       # regular
+set.seed(1)
+lz_complexity(runif(1000) < 0.5)       # random
 }
 \references{
 \insertAllCited{}

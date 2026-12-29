@@ -8,3 +8,6 @@
 ^pkgdown$
 ^pkgdown-site$
 ^docs$
+^vignettes/articles$
+^doc$
+^Meta$

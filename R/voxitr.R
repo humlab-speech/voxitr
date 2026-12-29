@@ -1,8 +1,11 @@
 #' voxitr: prosodic measures of the Voxit toolbox
 #'
-#' A port of the MATLAB toolbox Voxit \insertCite{MacArthur2018}{voxitr}.
-#' [voxit_files()] measures recordings on disk. [voxit_prep()] and
-#' [voxit_analysis()] are the two steps behind it, for signals in memory.
+#' Measures of pitch, intensity, pauses and rhythm of recorded speech, as computed by the
+#' MATLAB toolbox Voxit \insertCite{MacArthur2018}{voxitr}.
+#'
+#' Start with [voxit_files()], which takes a folder of recordings and returns a table with 16
+#' measures. For signals that are already in R, or to see the contours and all other measures, use
+#' [voxit_prep()] and then [voxit_analysis()].
 #'
 #' @references \insertAllCited{}
 #' @useDynLib voxitr, .registration = TRUE
@@ -24,20 +27,21 @@ csv_measures <- c("f0Mean", "f0Range95percent", "f0Entropy", "f0MeanAbsVelocity"
 
 #' Pitch, voicing and intensity contours for Voxit
 #'
-#' The first step of Voxit. Pitch and voicing come from SAcC
-#' \insertCite{Lee2012}{voxitr} through [rsacc::sacc()], and intensity from the
-#' WORLD vocoder \insertCite{Morise2016}{voxitr} through [worldr::harvest()] and
-#' [worldr::cheaptrick()].
+#' Turns a signal into the contours that [voxit_analysis()] measures. Use it for signals that
+#' are already in R, or to plot the contours. For recordings on disk, [voxit_files()] does both steps.
 #'
-#' SAcC has a frame every 10 ms and WORLD every 5 ms. A WORLD frame between two
-#' voiced SAcC frames gets their mean F0; with an unvoiced neighbour it is
-#' unvoiced.
+#' `p$f0_parameter$temporal_positions` holds the times of the frames, 5 ms apart. `p$SAcC$f0`
+#' and `p$spectrum_parameter$linPower` hold the pitch and intensity that the measures are based on.
+#' Intensity is relative to the largest value in the spectral envelope of the recording, so it can be
+#' compared within a recording, not between recordings.
 #'
-#' Intensity is the sum over frequency of the spectral envelope, after division
-#' by the largest value in the whole recording.
+#' The input is checked before anything is computed. A minute of speech takes about 2 seconds.
 #'
-#' The original also resynthesises the signal but discards the result, so that
-#' step is left out here. See [worldr::synthesis()] for resynthesis.
+#' @section Method:
+#' Pitch and voicing come from SAcC \insertCite{Lee2012}{voxitr} through [rsacc::sacc()], every
+#' 10 ms. A frame between two voiced ones gets their mean F0; next to an unvoiced one it is unvoiced.
+#' Intensity is the sum over frequency of the spectral envelope of WORLD
+#' \insertCite{Morise2016}{voxitr}, see [worldr::harvest()] and [worldr::cheaptrick()].
 #'
 #' @param x Numeric vector with the samples of one channel, between -1 and 1.
 #' @param fs Sampling frequency in Hz, a whole number.
@@ -129,31 +133,44 @@ prepare <- function(x, fs, sacc, drift, times, spect_keep = FALSE, sacc_resynth 
 
 #' Voxit's measures of pitch, intensity, pauses and rhythm
 #'
-#' The second step of Voxit \insertCite{MacArthur2018}{voxitr}: turns the
-#' contours from [voxit_prep()] into measures.
+#' Computes all measures of Voxit \insertCite{MacArthur2018}{voxitr} from the contours that
+#' [voxit_prep()] returns. [voxit_files()] reports the 16 most important ones for recordings on disk.
 #'
-#' Pitch is in octaves relative to the mean (of log F0) of the recording.
-#' Velocity and acceleration are computed inside voiced stretches longer than
-#' 100 ms, after Savitzky-Golay smoothing \insertCite{Savitzky1964}{voxitr} over 7
-#' frames. Entropy is that of a histogram with 25 bins from one octave below the
-#' mean to one above.
+#' @section Reading the measures:
+#' \describe{
+#'   \item{`f0Mean`}{Typical pitch in Hz: the mean of log F0, turned back into Hz.}
+#'   \item{`f0Range95percent`}{Pitch range in octaves without the most extreme 5% of frames. 1 means that the top
+#'     has twice the frequency of the bottom.}
+#'   \item{`f0Entropy`}{How evenly pitch is spread over the octave below and the octave above the mean. 0 when all
+#'     frames share one step of 0.08 octaves, at most 4.64 when all 25 steps are used equally.}
+#'   \item{`f0MeanAbsVelocity`, `f0MeanAbsAccel`}{Speed of pitch change, up or down, and how fast that speed
+#'     changes. 0 for a constant pitch.}
+#'   \item{`PauseCount`, `PauseRate`, `MeanPauseDuration`, `PauseDutyCycle`}{Number of pauses, pauses per
+#'     second, their mean length in seconds, and the proportion of the time they take, from 0 to 1. The count
+#'     grows with the length of the recording, so compare rates between recordings of different length.}
+#'   \item{`ComplexityAllPauses`, `ComplexitySyllables`, `ComplexityPhrases`}{How irregular the pattern is of speech and
+#'     pauses, of short voiced stretches, and of phrases. Low when the pattern repeats itself, around 100 when it
+#'     is as unpredictable as tosses of a coin. See [lz_complexity()].}
+#'   \item{`IntensitySegmentRange95percent`}{Difference in dB between the loudest and the softest voiced
+#'     stretches.}
+#'   \item{`IntensityMeanAbsVelocity`, `IntensityMeanAbsAccel`}{As for pitch, for changes of intensity.}
+#'   \item{`Dynamism`}{One number that rises with the speed and spread of pitch and with the irregularity of
+#'     rhythm: `f0MeanAbsVelocity * f0Entropy + 0.439 * (ComplexitySyllables + ComplexityPhrases) / 2`.}
+#' }
 #'
-#' A pause is 100 ms to 3 s of unvoiced frames more than 10 dB below the 90th
-#' percentile of intensity. Silence at either end of the recording does not count.
+#' @section Recordings that cannot be analysed:
+#' The original stops with an error when a recording has a single voiced stretch, as a sustained vowel
+#' does, or no frame that is quiet enough for a pause. By default so does this function. With `lenient = TRUE` it
+#' returns the measures anyway: the one stretch is then the one phrase, and the pause count is 0. Measures
+#' that need pauses or syllables stay `NaN`: `MeanPauseDuration`, and for a stretch of 400 ms or more
+#' `ComplexitySyllables` and with it `Dynamism`. A recording without voicing is always an error.
 #'
-#' Complexity is the normalised complexity of
-#' \insertCite{LempelZiv1976;textual}{voxitr} times 100, see [lz_complexity()]. It
-#' is taken of the alternation of speech and pauses (`ComplexityAllPauses`), of
-#' voicing in stretches shorter than 400 ms (`ComplexitySyllables`), and of voicing
-#' with gaps shorter than 400 ms filled (`ComplexityPhrases`).
-#'
-#' `Dynamism` is `f0MeanAbsVelocity * f0Entropy + 0.439 * (ComplexitySyllables +
-#' ComplexityPhrases) / 2`.
-#'
-#' The original stops with an error when a recording has a single voiced stretch, as
-#' a sustained vowel does, or no frame that could belong to a pause. By default so
-#' does this function. `lenient = TRUE` returns the measures anyway: the one stretch is
-#' then the one phrase, and the pause count is 0.
+#' @section Method:
+#' Velocity and acceleration are computed inside voiced stretches longer than 100 ms, for pitch after
+#' Savitzky-Golay smoothing \insertCite{Savitzky1964}{voxitr} over 7 frames. A pause is 100 ms to 3 s of
+#' unvoiced frames more than 10 dB below the 90th percentile of intensity; silence at either end does not count.
+#' For complexity, a syllable is a voiced stretch shorter than 400 ms, and a phrase is voicing with gaps
+#' shorter than 400 ms filled.
 #'
 #' @param s A list from [voxit_prep()].
 #' @param lenient Return measures for recordings that the original cannot handle.
@@ -299,21 +316,26 @@ voxit_analysis <- function(s, lenient = FALSE) {
   a
 }
 
-#' Run Voxit on recordings
+#' Prosodic measures of recordings
 #'
-#' Reads each recording, runs [voxit_prep()] and [voxit_analysis()], and collects the
-#' 16 measures that Voxit writes to file \insertCite{MacArthur2018}{voxitr}.
+#' Give it a folder with recordings and get a table with one row for each and the 16 measures of Voxit
+#' \insertCite{MacArthur2018}{voxitr}. With `output` it also writes the csv files that Voxit writes.
 #'
-#' Files next to a recording `name.wav` called `name.drift.csv` and `name.gentle.csv`
-#' are used too. The first has a header and the columns time and F0. The second has no
-#' header and the columns word, aligned word, start and end.
+#' All common formats work: wav, flac, aiff, ogg, mp3, m4a and mp4. Only the first channel is used.
+#' Uncompressed files give the values of MATLAB; compressed ones may differ a little, because decoders do.
 #'
-#' Only the first channel is used. Samples are read as 16 to 32-bit integers, which is
-#' exact for uncompressed files. Decoders of compressed formats differ in
-#' their last digits, so for MP3 or AAC files expect small differences from MATLAB.
+#' A recording that cannot be analysed gives a row of missing values and a warning with the reason, and
+#' the others go on. The most common reason is a single voiced stretch, as in a sustained vowel. Use
+#' `lenient = TRUE` to get the measures that can be computed for those too.
 #'
-#' A recording that cannot be analysed gives a row of missing values and a warning. In the
-#' original it ends the whole run.
+#' With `output`, recordings need different names, apart from the extension and upper or lower case, because the
+#' csv files are named after them. The function stops before it computes anything if they do not.
+#'
+#' @section Data from Drift and Gentle:
+#' Files next to a recording `name.wav` called `name.drift.csv` and `name.gentle.csv` are read too, and
+#' problems in them are reported. They do not change the 16 measures; use [voxit_prep()] and [voxit_analysis()] to
+#' get the measures based on them. The first has a header and the columns time and F0. The second has
+#' no header and the columns word, aligned word, start and end.
 #'
 #' @param path A folder, whose recordings are all analysed, or the paths of recordings.
 #' @param output Folder for the csv files that Voxit writes: `voxitResults_<folder>.csv` with
@@ -323,17 +345,23 @@ voxit_analysis <- function(s, lenient = FALSE) {
 #' @param cores Number of recordings to analyse at the same time. On Windows they are always
 #'   analysed one by one.
 #'
-#' @returns A data frame with a row for each recording: `file`, `f0Mean`,
+#' @returns A data frame with a row for each recording: `file` (the name, or the path if several
+#'   recordings have the same name), `f0Mean`,
 #'   `f0Range95percent`, `f0Entropy`, `f0MeanAbsVelocity`, `f0MeanAbsAccel`, `PauseCount`,
 #'   `PauseRate`, `PauseDutyCycle`, `MeanPauseDuration`, `ComplexityAllPauses`,
 #'   `ComplexitySyllables`, `ComplexityPhrases`, `IntensitySegmentRange95percent`,
 #'   `IntensityMeanAbsVelocity`, `IntensityMeanAbsAccel` and `Dynamism`. See
-#'   [voxit_analysis()] for what they mean.
+#'   [voxit_analysis()] for how to read them.
+#' @seealso `vignette("voxitr")` for a worked example.
 #' @references \insertAllCited{}
 #' @examples
-#' \dontrun{
-#' voxit_files("recordings", output = "recordings")
-#' }
+#' # Three synthetic recordings: varied pitch, flat pitch and a sustained vowel
+#' folder <- system.file("extdata", package = "voxitr")
+#' m <- voxit_files(folder, output = tempdir(), lenient = TRUE)
+#' m[c("file", "f0Mean", "f0Range95percent", "PauseCount", "Dynamism")]
+#'
+#' contour <- read.csv(file.path(tempdir(), "lively_DataArray.csv"))
+#' head(contour)
 #' @export
 voxit_files <- function(path = ".", output = NULL, lenient = FALSE, cores = 1L) {
   folder <- if (length(path) == 1L && dir.exists(path)) path else dirname(path[1])
@@ -408,20 +436,23 @@ measure_file <- function(f, output, lenient) {
 
 #' Lempel-Ziv complexity of a binary sequence
 #'
-#' The number of components in the exhaustive history of a sequence
-#' \insertCite{LempelZiv1976}{voxitr}, normalised by the length `n` as
-#' `100 * count / (n / log2(n))`.
+#' Tells how irregular a sequence of zeros and ones is. The value is low when the sequence
+#' repeats itself, and around 100 for long random sequences with as many ones as zeros. Voxit uses it for the
+#' rhythm of pauses, syllables and phrases.
 #'
-#' The result is that of `100 * calc_lz_complexity(x, 'exhaustive', 1)` in the MATLAB
-#' code, but computed in linear time.
+#' Short sequences give higher values than long ones, so compare sequences of similar length.
+#'
+#' The value is `100 * count / (n / log2(n))`, where `n` is the length and `count` the number of components in
+#' the exhaustive history of the sequence \insertCite{LempelZiv1976}{voxitr}.
 #'
 #' @param x Logical or numeric vector. Values other than 0 count as `TRUE`.
 #'
 #' @returns The normalised complexity, or `NaN` for fewer than 2 values.
 #' @references \insertAllCited{}
 #' @examples
-#' lz_complexity(rep(c(0, 1), 50))
-#' lz_complexity(c(0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1))
+#' lz_complexity(rep(c(0, 1), 500))       # regular
+#' set.seed(1)
+#' lz_complexity(runif(1000) < 0.5)       # random
 #' @export
 lz_complexity <- function(x) {
   if (!(is.numeric(x) || is.logical(x)) || anyNA(x))

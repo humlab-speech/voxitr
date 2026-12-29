@@ -1,0 +1,41 @@
+url: https://humlab-speech.github.io/voxitr/
+destination: pkgdown-site
+template:
+  bootstrap: 5
+
+navbar:
+  structure:
+    left: [intro, reference, articles, related, news]
+    right: [search, github]
+  components:
+    related:
+      text: Related packages
+      menu:
+        - text: "rsacc: pitch tracking with SAcC"
+          href: https://humlab-speech.github.io/rsacc/
+        - text: "worldr: the WORLD vocoder"
+          href: https://humlab-speech.github.io/worldr/
+
+articles:
+  - title: Guide
+    navbar: ~
+    contents:
+      - voxitr
+  - title: Background
+    navbar: Background
+    contents:
+      - articles/matlab-differences
+
+reference:
+  - title: Recordings on disk
+    desc: From a folder of recordings to a table of measures.
+    contents:
+      - voxit_files
+  - title: Signals in R
+    desc: The two steps behind voxit_files(), with contours and all measures.
+    contents:
+      - voxit_prep
+      - voxit_analysis
+  - title: Building blocks
+    contents:
+      - lz_complexity

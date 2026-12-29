@@ -1,0 +1,122 @@
+---
+title: "From a folder of recordings to a table of measures"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{From a folder of recordings to a table of measures}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4, dpi = 96, fig.alt = "")
+```
+
+```{r}
+library(voxitr)
+```
+
+The package comes with three short synthetic recordings. `lively.wav` and `monotone.wav` have the same syllables and
+pauses, but the pitch moves much more in the first. `vowel.wav` is one sustained vowel.
+
+```{r}
+folder <- system.file("extdata", package = "voxitr")
+list.files(folder)
+```
+
+## Measure a folder
+
+Point `voxit_files()` at a folder. It returns one row for each recording.
+
+```{r}
+m <- voxit_files(folder)
+m[1:6]
+```
+
+The vowel gave a row of missing values, and the warning says why. More about that [below](#lenient).
+
+To keep the results, give a folder for the output. You then also get the pitch contour of each recording:
+
+```{r, warning = FALSE}
+out <- file.path(tempdir(), "voxit")
+dir.create(out)
+m <- voxit_files(folder, output = out)
+list.files(out)
+```
+
+With many recordings, `cores` analyses several at the same time (not on Windows), for example `voxit_files(folder, cores = 4)`.
+
+## Read the measures
+
+It is easier to compare recordings side by side:
+
+```{r}
+speech <- m[m$file != "vowel.wav", ]
+side <- t(speech[-1])
+colnames(side) <- speech$file
+round(side, 2)
+```
+
+**Pitch.** `f0Mean` is the typical pitch in Hz. `f0Range95percent` is the range in octaves, where 1 means that the highest pitch
+has twice the frequency of the lowest. `f0MeanAbsVelocity` is the speed of pitch change in octaves per second, up or down.
+Both are much larger in the lively recording. So is `f0Entropy`, which is 0 when the pitch stays at one level, and at most
+4.64 when it is spread evenly over two octaves.
+
+**Pauses.** `PauseCount` is their number, `PauseRate` their number per second and `PauseDutyCycle` the proportion of the time
+that they take. Only silences of 100 ms to 3 s inside the speech count. The recordings have the same pauses, so the values agree.
+
+**Intensity.** `IntensitySegmentRange95percent` is the difference in dB between the loudest and the softest voiced stretches.
+
+**Rhythm.** The three `Complexity` measures are low when the pattern of speech and silence repeats itself, and around 100 when it
+is random. They fall with the length of the recording, so compare recordings of similar length.
+
+**Dynamism** combines the speed and spread of pitch with the complexity of rhythm. Here the rhythm is nearly the same, so the
+difference comes from pitch.
+
+`?voxit_analysis` describes all measures.
+
+## Look at the contours
+
+Before trusting a number, look at the contour it comes from.
+
+```{r contours, fig.height = 5, fig.alt = "Pitch contours of the two recordings. The lively one moves between about 70 and 260 Hz, the monotone one stays near 140 Hz. Pauses are shaded at the same places in both."}
+op <- par(mfrow = c(2, 1), mar = c(4, 4, 2, 1))
+for (name in c("lively", "monotone")) {
+  d <- read.csv(file.path(out, paste0(name, "_DataArray.csv")))
+  f0 <- ifelse(d$pitch_hz > 0, d$pitch_hz, NA)
+  plot(d$time_s, f0, type = "n", log = "y", ylim = c(70, 300), main = name, xlab = "Time (s)", ylab = "F0 (Hz)")
+  silent <- d$speech_no_speech == 0
+  rect(d$time_s[silent], 60, d$time_s[silent] + 0.005, 400, col = "grey90", border = NA)
+  points(d$time_s, f0, pch = 16, cex = 0.4)
+  box()
+}
+par(op)
+```
+
+The grey areas are pauses, and silence before and after the speech. Points far from the rest are often errors of the pitch
+tracker. They make the range and the velocity larger.
+
+For signals that are already in R, use the two steps behind `voxit_files()`:
+
+```{r, eval = FALSE}
+contours <- voxit_prep(x, fs)          # x: samples of one channel, fs: sampling frequency in Hz
+measures <- voxit_analysis(contours)
+measures$Dynamism
+```
+
+## When to use `lenient` {#lenient}
+
+Voxit is made for connected speech. The original stops when a recording has a single voiced stretch, or no frame that is
+quiet enough for a pause. By default `voxit_files()` treats such recordings as failed, so that results equal those of the
+original. With `lenient = TRUE` you get the measures that can be computed:
+
+```{r}
+v <- voxit_files(file.path(folder, "vowel.wav"), lenient = TRUE)
+v[c("f0Mean", "f0Range95percent", "PauseCount", "MeanPauseDuration", "ComplexitySyllables", "Dynamism")]
+```
+
+The measures of pitch are there. Those of rhythm are missing or say little, because there is no rhythm to measure: a vowel
+this long is not a syllable to Voxit, so `ComplexitySyllables` and with it `Dynamism` do not exist. Use `lenient` for pitch and
+intensity in short or sustained recordings, and leave it off when you want to know which recordings do not suit Voxit.
+Recordings that can be analysed without it get the same values with it.
+
+A recording without any voicing always fails.
