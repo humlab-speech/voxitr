@@ -1,0 +1,27 @@
+bibentry("Manual",
+  title = "voxitr: Prosodic Measures of the 'Voxit' Toolbox with 'MATLAB'-Equivalent Output",
+  author = person("Fredrik", "Nyl\u00e9n"),
+  year = "2026",
+  note = paste("R package version", meta$Version),
+  url = "https://github.com/humlab-speech/voxitr")
+
+bibentry("Article", header = "Please also cite the study that introduced the measures:",
+  title = "Beyond Poet Voice: Sampling the (Non-) Performance Styles of 100 American Poets",
+  author = c(person("Marit J.", "MacArthur"), person("Georgia", "Zellou"), person("Lee M.", "Miller")),
+  journal = "Journal of Cultural Analytics",
+  year = "2018", volume = "3", number = "1",
+  doi = "10.22148/11039")
+
+bibentry("InProceedings", header = "Pitch and voicing come from SAcC:",
+  title = "Noise Robust Pitch Tracking by Subband Autocorrelation Classification",
+  author = c(person("Byung Suk", "Lee"), person("Daniel P. W.", "Ellis")),
+  booktitle = "Interspeech 2012",
+  year = "2012", pages = "707--710",
+  doi = "10.21437/Interspeech.2012-221")
+
+bibentry("Article", header = "Intensity comes from WORLD:",
+  title = "WORLD: A Vocoder-Based High-Quality Speech Synthesis System for Real-Time Applications",
+  author = c(person("Masanori", "Morise"), person("Fumiya", "Yokomori"), person("Kenji", "Ozawa")),
+  journal = "IEICE Transactions on Information and Systems",
+  year = "2016", volume = "E99.D", number = "7", pages = "1877--1884",
+  doi = "10.1587/transinf.2015EDP7457")

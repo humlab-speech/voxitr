@@ -13,6 +13,15 @@ A port of the MATLAB toolbox Voxit \insertCite{MacArthur2018}{voxitr}.
 \references{
 \insertAllCited{}
 }
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://github.com/humlab-speech/voxitr}
+  \item \url{https://humlab-speech.github.io/voxitr/}
+  \item Report bugs at \url{https://github.com/humlab-speech/voxitr/issues}
+}
+
+}
 \author{
 \strong{Maintainer}: Fredrik Nylén \email{fredrik.nylen@umu.se} (\href{https://orcid.org/0000-0003-3373-0934}{ORCID})
 

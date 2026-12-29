@@ -4,7 +4,7 @@
 \alias{voxit_files}
 \title{Run Voxit on recordings}
 \usage{
-voxit_files(path = ".", output = NULL, lenient = FALSE)
+voxit_files(path = ".", output = NULL, lenient = FALSE, cores = 1L)
 }
 \arguments{
 \item{path}{A folder, whose recordings are all analysed, or the paths of recordings.}
@@ -14,6 +14,9 @@ the returned table, and \verb{<recording>_DataArray.csv} with the time, the F0 a
 whether there is speech in each frame. \code{NULL} writes nothing.}
 
 \item{lenient}{Return measures for recordings that the original cannot handle.}
+
+\item{cores}{Number of recordings to analyse at the same time. On Windows they are always
+analysed one by one.}
 }
 \value{
 A data frame with a row for each recording: \code{file}, \code{f0Mean},

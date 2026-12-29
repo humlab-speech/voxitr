@@ -8,13 +8,11 @@ importFrom(Rcpp,evalCpp)
 importFrom(Rdpack,reprompt)
 importFrom(stats,
   cor,
-  median,
   pt,
   quantile,
   sd
 )
 importFrom(utils,
-  head,
   read.csv,
   tail,
   write.csv

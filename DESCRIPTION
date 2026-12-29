@@ -12,12 +12,16 @@ Description: Measures of pitch, intensity, pausing and rhythm of recorded
     'Lempel-Ziv' complexity of the voicing pattern, and the composite measure
     Dynamism. The output is tested for equality with the 'MATLAB' code.
 License: GPL (>= 3)
+URL: https://github.com/humlab-speech/voxitr, https://humlab-speech.github.io/voxitr/
+BugReports: https://github.com/humlab-speech/voxitr/issues
 Copyright: See the file inst/COPYRIGHTS
 Encoding: UTF-8
+Language: en-GB
 Depends: R (>= 4.1.0)
-Imports: av, Rcpp, Rdpack, rsacc, stats, tools, utils, worldr
+Imports: av, parallel, Rcpp, Rdpack, rsacc, stats, tools, utils, worldr
 LinkingTo: Rcpp
 RdMacros: Rdpack
+Remotes: humlab-speech/rsacc, humlab-speech/worldr
 Suggests: testthat (>= 3.0.0)
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)

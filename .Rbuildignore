@@ -3,3 +3,8 @@
 ^\.gitignore$
 ^voxitr\.Rcheck$
 ^voxitr_.*\.tar\.gz$
+^\.github$
+^_pkgdown\.yml$
+^pkgdown$
+^pkgdown-site$
+^docs$

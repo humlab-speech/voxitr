@@ -8,10 +8,13 @@
 #' @useDynLib voxitr, .registration = TRUE
 #' @importFrom Rcpp evalCpp
 #' @importFrom Rdpack reprompt
-#' @importFrom stats cor median pt quantile sd
-#' @importFrom utils head read.csv tail write.csv
+#' @importFrom stats cor pt quantile sd
+#' @importFrom utils read.csv tail write.csv
 #' @keywords internal
 "_PACKAGE"
+
+no_voicing <- "No voiced frames."
+single_stretch <- "The recording has a single voiced stretch, which the original cannot handle. Try `lenient = TRUE`."
 
 # The measures that voxitAnalysisWrapper.m writes to file
 csv_measures <- c("f0Mean", "f0Range95percent", "f0Entropy", "f0MeanAbsVelocity", "f0MeanAbsAccel",
@@ -72,8 +75,31 @@ csv_measures <- c("f0Mean", "f0Range95percent", "f0Entropy", "f0MeanAbsVelocity"
 #' plot(p$f0_parameter$temporal_positions, p$SAcC$f0, xlab = "Time (s)", ylab = "F0 (Hz)")
 #' @export
 voxit_prep <- function(x, fs, drift = NULL, gentle = NULL, spect_keep = FALSE, sacc_resynth = FALSE) {
+  times <- check_input(x, fs, drift, gentle)
+  prepare(x, fs, rsacc::sacc(x, fs), drift, times, spect_keep, sacc_resynth)
+}
+
+# Stops for unusable input before anything is computed. Returns the rounded times in `gentle`.
+check_input <- function(x, fs, drift, gentle) {
+  if (!is.numeric(x) || !is.null(dim(x)) || length(x) < 2L || !all(is.finite(x)))
+    stop("`x` must be a numeric vector of finite samples (one channel).", call. = FALSE)
+  if (!is.numeric(fs) || length(fs) != 1L || !is.finite(fs) || fs < 1 || fs != round(fs))
+    stop("`fs` must be a single whole number above 0.", call. = FALSE)
+  if (!is.null(drift) &&
+      (!is.data.frame(drift) || ncol(drift) < 2L || !is.numeric(drift[[1]]) || !is.numeric(drift[[2]])))
+    stop("`drift` must be a data frame with numeric times and F0 in its first two columns.", call. = FALSE)
+  if (is.null(gentle)) return(NULL)
+  if (!is.data.frame(gentle) || !is.numeric(gentle$start) || !is.numeric(gentle$end) || all(is.na(gentle$end)))
+    stop("`gentle` must be a data frame with the numeric columns `start` and `end`.", call. = FALSE)
+  times <- mround(cbind(gentle$start, gentle$end) * 1e4) / 1e4
+  if (any(abs(times * 100 - round(times * 100)) > 1e-6, na.rm = TRUE))
+    stop("The times in `gentle` must be multiples of 10 ms.", call. = FALSE)
+  times
+}
+
+# voxit_prep() after the checks, from the result of rsacc::sacc()
+prepare <- function(x, fs, sacc, drift, times, spect_keep = FALSE, sacc_resynth = FALSE) {
   world <- worldr::harvest(x, fs)
-  sacc <- rsacc::sacc(x, fs)
   t <- world$temporal_positions
   t_sacc <- mround(sacc$temporal_positions * 1000) / 1000
   s <- list(samplingFrequency = fs, f0_parameter = world[c("temporal_positions", "f0", "vuv")])
@@ -91,22 +117,13 @@ voxit_prep <- function(x, fs, drift = NULL, gentle = NULL, spect_keep = FALSE, s
     s$f0_parameter$vuv[f0 > 0] <- 1
   }
   if (!is.null(drift)) {
-    if (!is.data.frame(drift) || ncol(drift) < 2L || !is.numeric(drift[[1]]) || !is.numeric(drift[[2]]))
-      stop("`drift` must be a data frame with numeric times and F0 in its first two columns.", call. = FALSE)
     f0 <- drift[[2]][match(t_sacc, drift[[1]])]
     f0[is.na(f0)] <- 0
     interp <- to_grid(t_sacc, f0, t)
     s$drift <- list(tdrift = t_sacc, f0drift = f0, vuvdrift = as.numeric(f0 > 0),
                     f0interp = interp, vuvinterp = as.numeric(interp > 0))
   }
-  if (!is.null(gentle)) {
-    if (!is.data.frame(gentle) || !is.numeric(gentle$start) || !is.numeric(gentle$end) || all(is.na(gentle$end)))
-      stop("`gentle` must be a data frame with the numeric columns `start` and `end`.", call. = FALSE)
-    times <- mround(cbind(gentle$start, gentle$end) * 1e4) / 1e4
-    if (any(abs(times * 100 - round(times * 100)) > 1e-6, na.rm = TRUE))
-      stop("The times in `gentle` must be multiples of 10 ms.", call. = FALSE)
-    s$gentle <- list(Gtimes = times, fsG = 100)
-  }
+  if (!is.null(times)) s$gentle <- list(Gtimes = times, fsG = 100)
   s
 }
 
@@ -190,6 +207,8 @@ voxit_prep <- function(x, fs, drift = NULL, gentle = NULL, spect_keep = FALSE, s
 #' a[c("f0Mean", "f0Entropy", "PauseCount", "Dynamism")]
 #' @export
 voxit_analysis <- function(s, lenient = FALSE) {
+  if (!is.list(s) || !all(vapply(s[c("f0_parameter", "SAcC", "spectrum_parameter")], is.list, NA)))
+    stop("`s` must be a list as returned by voxit_prep().", call. = FALSE)
   t <- s$f0_parameter$temporal_positions
   vuv <- s$SAcC$vuv
   lin_power <- s$spectrum_parameter$linPower
@@ -261,7 +280,7 @@ voxit_analysis <- function(s, lenient = FALSE) {
     a$ComplexitySyllables <- lz_complexity(rhythm)
   }
   if (nrow(voiced) == 1 && !lenient)
-    stop("The recording has a single voiced stretch, which the original cannot handle. Try `lenient = TRUE`.", call. = FALSE)
+    stop(single_stretch, call. = FALSE)
   phrase <- vuv
   short <- which(voiced[-1, 1] - voiced[-nrow(voiced), 2] < limit)
   phrase[fill(cbind(voiced[short, 2], voiced[short + 1, 1]))] <- 1
@@ -301,6 +320,8 @@ voxit_analysis <- function(s, lenient = FALSE) {
 #'   the returned table, and `<recording>_DataArray.csv` with the time, the F0 and
 #'   whether there is speech in each frame. `NULL` writes nothing.
 #' @inheritParams voxit_analysis
+#' @param cores Number of recordings to analyse at the same time. On Windows they are always
+#'   analysed one by one.
 #'
 #' @returns A data frame with a row for each recording: `file`, `f0Mean`,
 #'   `f0Range95percent`, `f0Entropy`, `f0MeanAbsVelocity`, `f0MeanAbsAccel`, `PauseCount`,
@@ -314,35 +335,75 @@ voxit_analysis <- function(s, lenient = FALSE) {
 #' voxit_files("recordings", output = "recordings")
 #' }
 #' @export
-voxit_files <- function(path = ".", output = NULL, lenient = FALSE) {
+voxit_files <- function(path = ".", output = NULL, lenient = FALSE, cores = 1L) {
   folder <- if (length(path) == 1L && dir.exists(path)) path else dirname(path[1])
   if (length(path) == 1L && dir.exists(path))
     path <- list.files(path, "[.](wav|mp3|m4a|mp4|flac|ogg|aiff|aif|aifc)$", full.names = TRUE, ignore.case = TRUE)
   if (!length(path)) stop("No recordings found.", call. = FALSE)
   if (!all(file.exists(path))) stop("File not found: ", path[!file.exists(path)][1], call. = FALSE)
-  if (!is.null(output) && !dir.exists(output)) stop("`output` must be an existing folder.", call. = FALSE)
-  rows <- lapply(path, function(f) tryCatch({
+  if (!is.numeric(cores) || length(cores) != 1L || !is.finite(cores) || cores < 1 || cores != round(cores))
+    stop("`cores` must be a single whole number above 0.", call. = FALSE)
+  if (!is.null(output)) {
+    if (!dir.exists(output)) stop("`output` must be an existing folder.", call. = FALSE)
+    stem <- tolower(tools::file_path_sans_ext(basename(path)))   # many file systems ignore case
+    same <- path[stem == stem[duplicated(stem)][1]]
+    if (anyDuplicated(stem))
+      stop("These recordings would write to the same _DataArray.csv: ", paste(same, collapse = ", "),
+           ". Rename them, analyse them in separate calls with different `output`, or use `output = NULL`.", call. = FALSE)
+  }
+  if (.Platform$OS.type == "windows") cores <- 1L    # no forking there
+  done <- if (cores > 1) {
+    parallel::mclapply(path, measure_file, output, lenient, mc.cores = cores, mc.preschedule = FALSE)
+  } else {
+    lapply(path, measure_file, output, lenient)
+  }
+  rows <- lapply(seq_along(path), function(i) {
+    d <- done[[i]]
+    if (!is.list(d)) d <- list(measures = no_measures, warnings = "the process that analysed it ended unexpectedly.")
+    for (w in d$warnings) warning(basename(path[i]), ": ", w, call. = FALSE)
+    d$measures
+  })
+  file <- basename(path)
+  same <- file %in% file[duplicated(file)]
+  file[same] <- path[same]
+  out <- data.frame(file = file, do.call(rbind, rows))
+  if (!is.null(output))
+    write.csv(out, file.path(output, paste0("voxitResults_", basename(normalizePath(folder)), ".csv")), row.names = FALSE)
+  out
+}
+
+no_measures <- stats::setNames(rep(NA_real_, length(csv_measures)), csv_measures)
+
+# The measures of one recording, and the messages of its warnings and of the error that stopped it
+measure_file <- function(f, output, lenient) {
+  notes <- character()
+  measures <- tryCatch(withCallingHandlers({
     root <- tools::file_path_sans_ext(f)
     wav <- read_recording(f)
     drift <- paste0(root, ".drift.csv")
+    drift <- if (file.exists(drift)) read.csv(drift)
     gentle <- paste0(root, ".gentle.csv")
-    a <- voxit_analysis(voxit_prep(
-      wav$x, wav$fs,
-      drift = if (file.exists(drift)) read.csv(drift),
-      gentle = if (file.exists(gentle)) read.csv(gentle, header = FALSE, col.names = c("word", "aligned", "start", "end"))
-    ), lenient)
+    gentle <- if (file.exists(gentle))
+      read.csv(gentle, header = FALSE, col.names = c("word", "aligned", "start", "end"))
+    times <- check_input(wav$x, wav$fs, drift, gentle)
+    # What SAcC finds decides whether voxit_analysis() will stop, so do not run WORLD in vain
+    sacc <- rsacc::sacc(wav$x, wav$fs)
+    stretches <- nrow(runs(sacc$f0 > 0))
+    if (stretches == 0) stop(no_voicing, call. = FALSE)
+    if (stretches == 1 && !lenient) stop(single_stretch, call. = FALSE)
+    a <- voxit_analysis(prepare(wav$x, wav$fs, sacc, drift, times), lenient)
     if (!is.null(output))
       write.csv(data.frame(time_s = a$t, pitch_hz = a$f0, speech_no_speech = a$sps),
                 file.path(output, paste0(basename(root), "_DataArray.csv")), row.names = FALSE, quote = FALSE)
     unlist(a[csv_measures])
-  }, error = function(e) {
-    warning(basename(f), ": ", conditionMessage(e), call. = FALSE)
-    stats::setNames(rep(NA_real_, length(csv_measures)), csv_measures)
-  }))
-  out <- data.frame(file = basename(path), do.call(rbind, rows))
-  if (!is.null(output))
-    write.csv(out, file.path(output, paste0("voxitResults_", basename(normalizePath(folder)), ".csv")), row.names = FALSE)
-  out
+  }, warning = function(w) {
+    notes <<- c(notes, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  }), error = function(e) {
+    notes <<- c(notes, conditionMessage(e))
+    no_measures
+  })
+  list(measures = measures, warnings = notes)
 }
 
 #' Lempel-Ziv complexity of a binary sequence
@@ -430,7 +491,7 @@ change_measures <- function(segments, ts, prefix) {
 
 pitch_measures <- function(t, f0, vuv, ts, min_voiced) {
   voiced <- runs(vuv == 1)
-  if (!nrow(voiced)) stop("No voiced frames.", call. = FALSE)
+  if (!nrow(voiced)) stop(no_voicing, call. = FALSE)
   long <- voiced[voiced[, 2] - voiced[, 1] > mround(min_voiced / ts), , drop = FALSE]
   f0_mean <- 2^mean(log2(f0[vuv > 0]))
   octaves <- log2(f0) - log2(f0_mean)
